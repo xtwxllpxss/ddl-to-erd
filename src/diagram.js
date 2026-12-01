@@ -24,13 +24,14 @@ export function layout({ tables, links }) {
   for (const table of tables) {
     const rows = [...table.columns.values()];
     rows.forEach((row, index) => {
-      row.tags = [row.primary && 'PK', row.inferred ? 'FK?' : row.foreign && 'FK'].filter(Boolean).join('/');
+      row.tags = [row.primary && 'PK', row.inferred ? 'FK?' : row.foreign && 'FK',
+        ...row.uniqueTags ?? []].filter(Boolean).join('/');
       row.nullability = row.required ? 'NOT NULL' : 'NULL';
       row.offset = header + index * rowHeight;
     });
     const columnWidth = values => Math.ceil(Math.max(0, ...values.map(textWidth)) + fieldPadding * 2);
     table.fieldWidths = [
-      columnWidth(['PK/FK?']),
+      Math.max(columnWidth(['PK/FK?']), columnWidth(rows.map(row => row.tags))),
       Math.max(80, columnWidth(rows.map(row => row.name))),
       Math.max(65, columnWidth(rows.map(row => row.type))),
       columnWidth(['NOT NULL']),

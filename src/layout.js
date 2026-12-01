@@ -47,24 +47,36 @@ export function placeTables(tables, links) {
       [...parents.get(table)].every(parent => localParents.has(parent)));
     const ranked = new Set(roots);
     const layers = [];
-    const heightBudget = group.length < 20 ? Infinity : Math.sqrt(group.reduce((area, table) =>
+    const heightBudget = Math.sqrt(group.reduce((area, table) =>
       area + (table.width + 110) * (table.height + verticalGap), 0));
     let layer = roots.length ? roots : [core[0]];
     ranked.add(layer[0]);
     while (layer.length) {
+      const clusters = layer.flatMap(table => {
+        const lookups = companions.get(table) ?? [];
+        const cluster = [table, ...lookups];
+        const height = cluster.reduce((sum, item) => sum + item.height + verticalGap, 0);
+        // Split oversized companion groups, leaving their junction to the right.
+        return height > heightBudget ? [...lookups, table].map(item => [item]) : [cluster];
+      });
+      const heights = clusters.map(cluster =>
+        cluster.reduce((sum, table) => sum + table.height + verticalGap, 0));
+      const totalHeight = heights.reduce((sum, height) => sum + height, 0) - verticalGap;
+      const count = Math.max(1, Math.ceil(totalHeight / Math.max(heightBudget, ...heights)));
+      const target = totalHeight / count;
+      let remaining = count;
       let column = [];
       let height = 0;
-      for (const table of layer) {
-        const cluster = [table, ...companions.get(table) ?? []];
-        const clusterHeight = cluster.reduce((sum, item) => sum + item.height + verticalGap, 0);
-        if (column.length && height + clusterHeight - verticalGap > heightBudget) {
+      clusters.forEach((cluster, index) => {
+        if (column.length && remaining > 1 && height + heights[index] - verticalGap > target) {
           layers.push(column);
           column = [];
           height = 0;
+          remaining--;
         }
         column.push(...cluster);
-        height += clusterHeight;
-      }
+        height += heights[index];
+      });
       layers.push(column);
       const next = [];
       for (const table of layer) {
@@ -112,11 +124,11 @@ export function placeTables(tables, links) {
       for (const table of tables) table.x = x;
       x = rightEdges[rank] + 64 + trackGap * tracks[rank];
     });
-    // Place parents near the center of their immediate children, preserving sibling order.
+    // Place parents near their children, including across a split rank.
     for (let rank = layers.length - 1; rank >= 0; rank--) {
       let y = top;
       for (const table of layers[rank]) {
-        const below = [...children.get(table)].filter(child => child.rank === rank + 1);
+        const below = [...children.get(table)].filter(child => child.rank > rank);
         const center = below.length ?
           (below[0].y + below.at(-1).y + below.at(-1).height) / 2 : y;
         table.y = Math.max(y, Math.round(center - table.height / 2));

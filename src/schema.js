@@ -92,10 +92,31 @@ export function readSchema({ stmts }, inferRelations = false) {
     }
   }
 
+  for (const { stmt: { IndexStmt: index } } of stmts) {
+    if (!index?.unique || index.whereClause) continue;
+    const table = resolve(index.relation);
+    const key = index.indexParams?.map(param => param.IndexElem?.name);
+    if (table && key?.length && key.every(Boolean)) table.uniqueKeys.push(key);
+  }
+
   for (const table of tables.values()) {
+    const seen = new Set();
+    table.uniqueKeys = table.uniqueKeys.filter(key => {
+      const signature = JSON.stringify([...key].sort());
+      if (!key.length || key.some(name => !table.columns.has(name)) || seen.has(signature)) return false;
+      seen.add(signature);
+      return true;
+    });
+    const uniqueTags = new Map();
+    let compositeKeys = 0;
+    for (const key of table.uniqueKeys) {
+      const tag = key.length === 1 ? 'UQ' : 'UQ' + ++compositeKeys;
+      for (const name of key) uniqueTags.set(name, [...uniqueTags.get(name) ?? [], tag]);
+    }
     for (const row of table.columns.values()) {
       row.primary = table.primaryKey.includes(row.name);
       row.required ||= row.primary;
+      row.uniqueTags = uniqueTags.get(row.name) ?? [];
     }
   }
   for (const { table, constraint, from } of foreignKeys) {
